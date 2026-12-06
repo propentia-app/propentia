@@ -115,12 +115,12 @@
     "colorShowroom", "colorShowroomTexto", "estiloShowroom", "colorDivisorModelo", "grosorDivisorModelo", "estiloTitulo", "estiloEyebrow", "estiloFranja",
     "estiloPagoConcepto", "colorPagoConcepto", "estiloPagoMomento", "colorPagoMomento",
     "estiloPagoMonto", "colorPagoMonto", "estiloPagoMontoSub", "colorPagoMontoSub",
-    "alturaFoto",
+    "alturaFoto", "elementos",
   ];
   const GLOBAL_DESIGN_FIELDS = [
     "paperColor", "paperImage", "textScale", "fontFamily",
     "estiloHeaderTitulo", "estiloHeaderPara", "estiloHeaderElaboradoPor",
-    "densidad", "tamanoLogo", "colorAcento", "colorAcentoOscuro",
+    "densidad", "tamanoLogo", "colorAcento", "colorAcentoOscuro", "elementos", "coloresN",
   ];
   // Plano/información size lives on each modelo (not the ficha) so they
   // can differ modelo-to-modelo — but a brand-new modelo still needs a
@@ -195,11 +195,12 @@
   // built in, matching the app's current factory look exactly.
   const PIEDRA_CALIZA_PRESET = {
     estilosGlobales: {
-      paperColor: "#F1ECE2", paperImage: null, textScale: 100, fontFamily: "",
+      paperColor: "#F1ECE2", paperImage: null, textScale: 100, fontFamily: "", elementos: {}, coloresN: {},
       estiloHeaderTitulo: defaultTextStyle(), estiloHeaderPara: defaultTextStyle(), estiloHeaderElaboradoPor: defaultTextStyle(),
     },
     ficha: {
       escalas: { pago: 100 }, // plano/specs scale now lives on each modelo, not here
+      elementos: {}, colorFranjaPago: "", colorFranjaPagoTexto: "",
       estiloModeloNombre: defaultTextStyle(), estiloModeloPrecio: defaultTextStyle(), colorModeloPrecio: "#2A2621",
       estiloModeloPrecioSub: defaultTextStyle(), colorModeloPrecioSub: "#766D5F", estiloModeloSpecs: defaultTextStyle(),
       colorPrecioBadge: "#DDD4C2", estiloPrecioBadge: defaultTextStyle(), colorPrecioBadgeTexto: "#2A2621",
@@ -414,6 +415,8 @@
       tamanoLogo: 100,      // % del logo del encabezado
       colorAcento: "",      // "" = terracota del manual (#A4573D)
       colorAcentoOscuro: "", // "" = terracota clara (#D08A6C)
+      elementos: {},        // cambios del modo diseñador por elemento (encabezado, pie, comparativo, mapa)
+      coloresN: {},         // colores base de la página por tema
     };
     const saved = loadDefaultDesign();
     if (saved) applyDesignFields(eg, saved.estilosGlobales, GLOBAL_DESIGN_FIELDS);
@@ -494,6 +497,8 @@
     if (typeof eg.tamanoLogo !== "number") eg.tamanoLogo = 100;
     if (typeof eg.colorAcento !== "string") eg.colorAcento = "";
     if (typeof eg.colorAcentoOscuro !== "string") eg.colorAcentoOscuro = "";
+    if (!eg.elementos) eg.elementos = {};
+    if (!eg.coloresN) eg.coloresN = {};
 
     (parsed.fichas || []).forEach(function (f) {
       // The separate "imagen principal" upload was folded into the fixed
@@ -506,6 +511,7 @@
         if (!f.galeria[0].src) f.galeria[0].src = f.imagenPrincipal;
       }
       delete f.imagenPrincipal;
+      if (!f.elementos) f.elementos = {};
       if (!f.estiloTitulo) f.estiloTitulo = defaultTextStyle();
       if (!f.estiloEyebrow) f.estiloEyebrow = defaultTextStyle();
       if (!f.estiloFranja) f.estiloFranja = defaultTextStyle();

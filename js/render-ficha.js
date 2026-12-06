@@ -454,6 +454,7 @@
     const nombre = doc && doc.temaPdf === "oscuro" ? "oscuro" : "claro";
     const t = Object.assign({}, TEMAS[nombre]);
     const eg = (doc && doc.estilosGlobales) || {};
+    Object.assign(t, (eg.coloresN && eg.coloresN[nombre]) || {});
     const acento = nombre === "oscuro" ? eg.colorAcentoOscuro : eg.colorAcento;
     if (acento) t.tc = acento;
     t.nombre = nombre;
@@ -650,7 +651,7 @@
     const visibles = (ficha.botones || []).filter(function (b) { return b.visible; });
     if (visibles.length) {
       body.push(h("div", { class: "fn-ctas" }, visibles.map(function (b) {
-        return h("a", { class: "fn-btn", href: b.enlace || "#", style: tsN(b.estilo, 16 * gs, 500, 14, 15) }, [iconoN(iconoDeBoton(b.texto), 20), document.createTextNode(comoOracion(b.texto || "Botón"))]);
+        return h("a", { class: "fn-btn", "data-b": String(ficha.botones.indexOf(b)), href: b.enlace || "#", style: tsN(b.estilo, 16 * gs, 500, 14, 15) }, [iconoN(iconoDeBoton(b.texto), 20), document.createTextNode(comoOracion(b.texto || "Botón"))]);
       })));
     }
 
@@ -694,7 +695,9 @@
       nodes.push(hdr);
     }
     nodes.push(h("div", { class: "fn-body" + (isFirst ? "" : " no-header") }, body));
-    return h("div", { class: "ficha-page fn tema-" + t.nombre, style: estiloPaginaN(doc) }, nodes);
+    const page = h("div", { class: "ficha-page fn tema-" + t.nombre, style: estiloPaginaN(doc) }, nodes);
+    Elementos.aplicar(page, eg.elementos, Elementos.DOC.concat(Elementos.PIE), t.nombre);
+    return Elementos.aplicar(page, ficha.elementos, Elementos.gruposFicha(ficha), t.nombre);
   }
 
   function renderFichaPage(ficha, doc, isFirst) {
@@ -839,9 +842,10 @@
       blocks.push(renderMapBlock(mapa, gs));
     });
     if (esNuevo(doc)) {
-      return h("div", { class: "ficha-page f-map-page fn tema-" + temaDe(doc).nombre, style: estiloPaginaN(doc) }, [
+      const page = h("div", { class: "ficha-page f-map-page fn tema-" + temaDe(doc).nombre, style: estiloPaginaN(doc) }, [
         h("div", { class: "fn-body no-header" }, blocks),
       ]);
+      return Elementos.aplicar(page, (doc.estilosGlobales || {}).elementos, Elementos.MAPA, temaDe(doc).nombre);
     }
     const eg = doc.estilosGlobales || { paperColor: "#F1ECE2", textScale: 100 };
     const mapPageStyle = [];
@@ -939,7 +943,8 @@
     const hdr = renderBrandHeader(Object.assign({}, doc, { tituloEncabezado: "Cuadro\ncomparativo" }));
     const logo = hdr.querySelector(".f-brand-logo");
     if (logo) logo.style.height = Math.round(64 * ((eg.tamanoLogo || 100) / 100)) + "px";
-    return h("div", { class: "ficha-page fn fn-cmp tema-" + t.nombre, style: estiloPaginaN(doc) }, [hdr, h("div", { class: "fn-body" }, body)]);
+    const page = h("div", { class: "ficha-page fn fn-cmp tema-" + t.nombre, style: estiloPaginaN(doc) }, [hdr, h("div", { class: "fn-body" }, body)]);
+    return Elementos.aplicar(page, eg.elementos, Elementos.DOC.concat(Elementos.PIE, Elementos.COMPARATIVO), t.nombre);
   }
 
   window.FichaRender = {
@@ -950,6 +955,7 @@
     renderComparativoPage: renderComparativoPage,
     renderMapPage: renderMapPage,
     FONT_OPTIONS: FONT_OPTIONS,
+    TEMAS: TEMAS,
     esNuevo: esNuevo,
     iconoN: iconoN,
     ciudadYTipo: ciudadYTipo,

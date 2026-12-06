@@ -74,6 +74,7 @@
     // mirrored the concepto/momento text style to the other fichas even
     // though every other payment/price style did.
     "estiloPagoConcepto", "colorPagoConcepto", "estiloPagoMomento", "colorPagoMomento",
+    "estiloPagoHead", "colorFranjaPago", "colorFranjaPagoTexto", "alturaFoto", "elementos",
   ];
 
   function syncFichaStylesIfNeeded() {
@@ -85,7 +86,8 @@
     state.document.fichas.forEach(function (f) {
       if (f.id === source.id) return;
       FICHA_STYLE_FIELDS.forEach(function (key) {
-        f[key] = JSON.parse(JSON.stringify(source[key]));
+        if (source[key] === undefined) delete f[key];
+        else f[key] = JSON.parse(JSON.stringify(source[key]));
       });
       // Matched by POSITION, not by label: every ficha's botones keep the
       // same fixed slot order (BROCHURE, RENDERS, UBICACIÓN), but the label
@@ -1195,384 +1197,426 @@
     return h("div", { class: "modal-overlay" }, [box]);
   }
 
+  // ---------- piezas compactas del modo diseñador ----------
+  const dzAbiertos = new Set(["g:Documento"]); // qué grupos y elementos están desplegados (se recuerda entre repintados)
+  let dzScroll = 0;
+  let dzItems = []; // [{ item, grupo }] de la vista actual, para abrir un control al tocar la vista previa
+
+  function dzPlegable(clave, clase, resumen, construir) {
+    const cuerpo = h("div", { class: "dz-body" });
+    const det = h("details", { class: clase, "data-dz": clave }, [h("summary", {}, resumen), cuerpo]);
+    let hecho = false;
+    function llenar() { if (!hecho) { hecho = true; construir(cuerpo); } }
+    if (dzAbiertos.has(clave)) { det.open = true; llenar(); }
+    det.addEventListener("toggle", function () {
+      if (det.open) { dzAbiertos.add(clave); llenar(); } else dzAbiertos.delete(clave);
+    });
+    det.dzLlenar = llenar;
+    return det;
+  }
+  // Grupo grande: se le puede agregar contenido con appendChild, como a las secciones de antes.
+  function dzSeccion(titulo) {
+    const det = h("details", { class: "dz-sec", "data-dz": "g:" + titulo }, [h("summary", {}, [h("span", { text: titulo })])]);
+    if (dzAbiertos.has("g:" + titulo)) det.open = true;
+    det.addEventListener("toggle", function () { if (det.open) dzAbiertos.add("g:" + titulo); else dzAbiertos.delete("g:" + titulo); });
+    return det;
+  }
+
+  function dzLimpiar(mapa, id) {
+    const v = mapa[id];
+    if (!v) return;
+    if (v.c) {
+      ["claro", "oscuro"].forEach(function (t) { if (v.c[t] && !Object.keys(v.c[t]).length) delete v.c[t]; });
+      if (!Object.keys(v.c).length) delete v.c;
+    }
+    if (!Object.keys(v).length) delete mapa[id];
+  }
+
+  function dzControles(cuerpo, item, mapa, marcar) {
+    const doc = S.state.document;
+    const tema = doc.temaPdf === "oscuro" ? "oscuro" : "claro";
+    function leer(k) { return mapa[item.id] ? mapa[item.id][k] : undefined; }
+    function poner(k, val) {
+      const v = mapa[item.id] || (mapa[item.id] = {});
+      if (val === "" || val === undefined || val === null) delete v[k]; else v[k] = val;
+      dzLimpiar(mapa, item.id); marcar(); persistSilently();
+    }
+    function numero(etq, k, min, max) {
+      const i = h("input", { type: "number", class: "input dz-num", min: String(min), max: String(max), placeholder: "auto", "aria-label": etq });
+      i.value = leer(k) === undefined ? "" : leer(k);
+      i.addEventListener("input", function () { poner(k, i.value === "" ? "" : Math.max(min, Math.min(max, Number(i.value) || 0))); });
+      return h("label", { class: "dz-c" }, [h("span", { text: etq }), i]);
+    }
+    function lista(etq, k, opciones, comoNumero) {
+      const s = h("select", { class: "input dz-sel", "aria-label": etq });
+      opciones.forEach(function (o) {
+        const op = h("option", { value: o[0], text: o[1] });
+        if (String(leer(k) === undefined ? "" : leer(k)) === o[0]) op.selected = true;
+        s.appendChild(op);
+      });
+      s.addEventListener("change", function () { poner(k, s.value && comoNumero ? Number(s.value) : s.value); });
+      return h("label", { class: "dz-c" }, [h("span", { text: etq }), s]);
+    }
+    // Tres posiciones: como viene → sí → no
+    function tri(letra, titulo, k) {
+      const b = h("button", { type: "button", class: "dz-tri", text: letra });
+      function pintar() {
+        const x = leer(k);
+        b.className = "dz-tri" + (x === true ? " si" : x === false ? " no" : "");
+        b.title = titulo + ": " + (x === true ? "sí" : x === false ? "no" : "como viene");
+        b.setAttribute("aria-label", b.title);
+      }
+      b.addEventListener("click", function () { const x = leer(k); poner(k, x === undefined ? true : x === true ? false : ""); pintar(); });
+      pintar();
+      return b;
+    }
+    function color(etq, k) {
+      const base = FichaRender.TEMAS[tema];
+      const actual = mapa[item.id] && mapa[item.id].c && mapa[item.id].c[tema] && mapa[item.id].c[tema][k];
+      const i = h("input", { type: "color", class: "dz-color" + (actual ? "" : " auto"), "aria-label": etq });
+      i.value = String(actual || (k === "fondo" ? base.bg : k === "borde" ? base.line : base.ink)).toLowerCase();
+      i.addEventListener("input", function () {
+        const v = mapa[item.id] || (mapa[item.id] = {});
+        v.c = v.c || {}; v.c[tema] = v.c[tema] || {};
+        v.c[tema][k] = i.value; i.classList.remove("auto"); marcar(); persistSilently();
+      });
+      return h("label", { class: "dz-c" }, [h("span", { text: etq }), i]);
+    }
+    const t = item.t;
+    const letra = t === "texto" || t === "boton";
+    const fila = [];
+    if (letra) {
+      fila.push(numero("Tamaño px", "tam", 6, 120));
+      fila.push(lista("Grosor", "peso", [["", "Auto"], ["300", "Ligera"], ["400", "Normal"], ["500", "Media"], ["600", "Fuerte"], ["700", "Negrita"]], true));
+      fila.push(h("div", { class: "dz-tris" }, [tri("K", "Cursiva", "it"), tri("T", "Tachado", "st"), tri("AA", "Mayúsculas", "may")]));
+      fila.push(lista("Alineación", "alin", [["", "Auto"], ["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]]));
+      fila.push(color("Letra", "color"));
+      fila.push(color("Fondo", "fondo"));
+    }
+    if (t === "boton") { fila.push(color("Borde", "borde")); fila.push(numero("Esquinas", "radio", 0, 99)); }
+    if (t === "caja") { fila.push(color("Fondo", "fondo")); fila.push(color("Borde", "borde")); fila.push(numero("Esquinas", "radio", 0, 99)); }
+    if (t === "img") { fila.push(numero("Alto px", "tam", 8, 900)); fila.push(numero("Esquinas", "radio", 0, 99)); }
+    if (t === "icono") { fila.push(numero("Tamaño px", "tam", 8, 80)); fila.push(color("Color", "color")); }
+    if (t === "linea") { fila.push(numero("Grosor px", "tam", 1, 24)); fila.push(color("Color", "color")); }
+    if (t === "punto") { fila.push(numero("Tamaño px", "tam", 2, 32)); fila.push(color("Color", "color")); }
+    fila.push(numero("Espacio arriba", "esp", -40, 120));
+    cuerpo.appendChild(h("div", { class: "dz-fila" }, fila));
+    if (letra && !item.sinTexto && item.def) {
+      const i = h("input", { type: "text", class: "input dz-texto", placeholder: item.def, "aria-label": "Texto" });
+      i.value = leer("texto") || "";
+      i.addEventListener("input", function () { poner("texto", i.value); });
+      cuerpo.appendChild(h("label", { class: "dz-c dz-ancho" }, [h("span", { text: "Texto" }), i]));
+    }
+    const pie = [];
+    if (!item.fijo) {
+      const cb = h("input", { type: "checkbox" });
+      cb.checked = !!leer("oculto");
+      cb.addEventListener("change", function () { poner("oculto", cb.checked ? true : ""); });
+      pie.push(h("label", { class: "dz-check" }, [cb, h("span", { text: "Ocultar" })]));
+    }
+    const reset = h("button", { type: "button", class: "textbtn dz-reset", text: "Quitar cambios" });
+    reset.addEventListener("click", function () {
+      delete mapa[item.id]; marcar(); persistSilently();
+      cuerpo.innerHTML = ""; dzControles(cuerpo, item, mapa, marcar);
+    });
+    pie.push(reset);
+    cuerpo.appendChild(h("div", { class: "dz-pie" }, pie));
+  }
+
+  function dzGrupoElementos(grupo, mapa) {
+    const sec = dzSeccion(grupo.g);
+    grupo.items.forEach(function (item) {
+      const marca = h("i", { class: "dz-marca", title: "Tiene cambios" });
+      function marcar() { marca.classList.toggle("on", !!mapa[item.id]); }
+      marcar();
+      sec.appendChild(dzPlegable("e:" + item.id, "dz-el", [h("span", { text: item.n }), marca], function (cuerpo) { dzControles(cuerpo, item, mapa, marcar); }));
+      dzItems.push({ item: item, grupo: grupo.g });
+    });
+    return sec;
+  }
+
+  // Colores base de la página (por versión del PDF: claro u oscuro).
+  function dzColoresPagina(doc) {
+    const eg = doc.estilosGlobales;
+    const tema = doc.temaPdf === "oscuro" ? "oscuro" : "claro";
+    const sec = dzSeccion("Colores de la página");
+    const claveAcento = tema === "oscuro" ? "colorAcentoOscuro" : "colorAcento";
+    const lista = [["bg", "Fondo"], ["ink", "Texto"], ["soft", "Texto secundario"], ["sup", "Cajas"], ["sup2", "Cajas intensas"], ["line", "Líneas"], ["tc", "Acento"], ["onTc", "Texto sobre acento"]];
+    const rejilla = h("div", { class: "dz-fila" }, lista.map(function (p) {
+      const guardado = p[0] === "tc" ? eg[claveAcento] : (eg.coloresN[tema] || {})[p[0]];
+      const i = h("input", { type: "color", class: "dz-color" + (guardado ? "" : " auto"), "aria-label": p[1] });
+      i.value = String(guardado || FichaRender.TEMAS[tema][p[0]]).toLowerCase();
+      i.addEventListener("input", function () {
+        if (p[0] === "tc") eg[claveAcento] = i.value;
+        else { eg.coloresN[tema] = eg.coloresN[tema] || {}; eg.coloresN[tema][p[0]] = i.value; }
+        i.classList.remove("auto"); persistSilently();
+      });
+      return h("label", { class: "dz-c" }, [h("span", { text: p[1] }), i]);
+    }));
+    const reset = h("button", { type: "button", class: "textbtn", text: "Usar los de Propentia" });
+    reset.addEventListener("click", function () { eg[claveAcento] = ""; delete eg.coloresN[tema]; persistStruct(); });
+    sec.appendChild(h("p", { class: "field-hint", text: "Del PDF " + tema + ". Cambia la versión en «Documento» para editar la otra." }));
+    sec.appendChild(rejilla);
+    sec.appendChild(reset);
+    return sec;
+  }
+
   function renderDesignerModal(state) {
     const doc = state.document;
+    const eg = doc.estilosGlobales;
+    if (!eg.elementos) eg.elementos = {};
+    if (!eg.coloresN) eg.coloresN = {};
+    const nuevo = doc.estiloFicha === "nuevo";
+    dzItems = [];
+
     const close = h("button", { type: "button", class: "btn btn-sm btn-ghost", text: "✕ Cerrar" });
     close.addEventListener("click", function () { state.designerPanelOpen = false; persistStruct(); });
-
-    const box = h("div", { class: "modal-box modal-box-wide" }, [
+    const box = h("div", { class: "modal-box modal-box-wide dz" }, [
       h("div", { class: "modal-head" }, [h("h2", { text: "Modo diseñador" }), close]),
-      h("p", { class: "modal-sub", text: "Cambios de fondo, tamaños y estilo de texto para todo el documento. Se guardan solos." }),
+      h("p", { class: "modal-sub", text: nuevo ? "Toca cualquier parte de la vista previa para editarla. Se guarda solo." : "Los cambios se guardan solos." }),
     ]);
-
     const controls = h("div", { class: "modal-controls" });
+    controls.addEventListener("scroll", function () { dzScroll = controls.scrollTop; });
+    requestAnimationFrame(function () { controls.scrollTop = dzScroll; });
 
-    // Global
-    const eg = doc.estilosGlobales;
-    const globalSection = h("div", { class: "modal-section" }, [h("h3", { text: "Documento completo" })]);
-    globalSection.appendChild(estiloFichaPanel(doc));
-    if (doc.estiloFicha === "nuevo") {
-      globalSection.appendChild(field("Densidad", segmented([{ value: "compacta", label: "Compacta" }, { value: "normal", label: "Normal" }, { value: "amplia", label: "Amplia" }], eg.densidad || "normal", function (v) { eg.densidad = v; persistStruct(); }),
-        "Junta o separa todo a la vez. Compacta ayuda a que una ficha con muchos modelos ocupe menos."));
-      globalSection.appendChild(rangeField("Tamaño del logo del encabezado", eg.tamanoLogo || 100, 60, 160, function (v) { eg.tamanoLogo = v; persistSilently(); }));
-      const acc = h("input", { type: "color", class: "input", style: "max-width:120px; height:38px; padding:2px;" });
-      acc.value = eg.colorAcento || "#A4573D";
-      acc.addEventListener("input", function () { eg.colorAcento = acc.value; persistSilently(); });
-      const accD = h("input", { type: "color", class: "input", style: "max-width:120px; height:38px; padding:2px;" });
-      accD.value = eg.colorAcentoOscuro || "#D08A6C";
-      accD.addEventListener("input", function () { eg.colorAcentoOscuro = accD.value; persistSilently(); });
-      const accReset = h("button", { type: "button", class: "textbtn", text: "Usar los de Propentia" });
-      accReset.addEventListener("click", function () { eg.colorAcento = ""; eg.colorAcentoOscuro = ""; persistStruct(); });
-      globalSection.appendChild(field("Color de acento (rayas bajo el nombre, íconos, enganche y puntos)", h("div", { style: "display:flex; gap:12px; align-items:center; flex-wrap:wrap;" }, [
-        h("span", { class: "field-label", text: "PDF claro" }), acc, h("span", { class: "field-label", text: "PDF oscuro" }), accD, accReset,
-      ]), "Por defecto, la terracota del manual. Puedes poner el color de tu marca."));
+    // Qué se está editando
+    const validos = ["MAP"].concat(nuevo && doc.fichas.length ? ["CMP"] : []);
+    if (!state.designerFichaId || (validos.indexOf(state.designerFichaId) === -1 && !S.getFicha(state.designerFichaId))) {
+      state.designerFichaId = doc.fichas.length ? doc.fichas[0].id : "MAP";
     }
-    const bgInput = h("input", { type: "color", class: "input", style: "max-width:120px; height:38px; padding:2px;" });
-    bgInput.value = eg.paperColor || "#DFDAD5";
-    bgInput.addEventListener("input", function () { eg.paperColor = bgInput.value; persistSilently(); });
-    globalSection.appendChild(field("Color de fondo de todas las páginas", bgInput, doc.estiloFicha === "nuevo" ? "Solo en el estilo clásico. En el estilo nuevo el fondo lo da la versión del PDF (claro u oscuro)." : (eg.paperImage ? "Se usa mientras no haya imagen de fondo." : null)));
+    const sel = h("select", { class: "input", "aria-label": "Qué editar" });
+    doc.fichas.forEach(function (f, i) { sel.appendChild(h("option", { value: f.id, text: "F" + (i + 1) + " · " + (f.desarrollo || "Sin nombre") })); });
+    if (validos.indexOf("CMP") !== -1) sel.appendChild(h("option", { value: "CMP", text: "Cuadro comparativo" }));
+    sel.appendChild(h("option", { value: "MAP", text: "Mapa final" }));
+    sel.value = state.designerFichaId;
+    sel.addEventListener("change", function () { state.designerFichaId = sel.value; dzScroll = 0; persistStruct(); });
+    const ficha = S.getFicha(state.designerFichaId);
+    const barra = h("div", { class: "dz-barra" }, [sel]);
+    if (ficha) {
+      const todas = h("input", { type: "checkbox" });
+      todas.checked = !!state.designerApplyToAll;
+      todas.addEventListener("change", function () {
+        state.designerApplyToAll = todas.checked;
+        if (todas.checked) syncFichaStylesIfNeeded();
+        persistStruct();
+      });
+      barra.appendChild(h("label", { class: "dz-check", title: "Copia el estilo de esta ficha a las demás" }, [todas, h("span", { text: "Aplicar a todas las fichas" })]));
+    }
+    controls.appendChild(barra);
 
-    const bgImgSlot = uploadSlot(eg.paperImage, "Subir imagen de fondo", function (dataUrl) {
-      eg.paperImage = dataUrl; persistStruct();
-    }, function () { eg.paperImage = null; persistStruct(); });
-    globalSection.appendChild(field("Imagen de fondo (opcional)", bgImgSlot,
-      "Cubre toda la página (816 px de ancho de diseño, capturada al doble para impresión). Sube al menos 1650 px de ancho. La altura de cada página cambia según cuántos modelos tenga, así que una imagen alta (2400 px o más) o una textura discreta se ve mejor que una foto con un punto focal preciso — el recorte puede variar de una página a otra."));
-
-    globalSection.appendChild(rangeField("Escala de texto global", eg.textScale, 60, 160, function (v) {
-      eg.textScale = v; persistSilently();
-    }));
-
+    // ----- Documento -----
+    const globalSection = dzSeccion("Documento");
+    globalSection.appendChild(estiloFichaPanel(doc));
     const fontSelect = h("select", { class: "input" });
     FichaRender.FONT_OPTIONS.forEach(function (fo) {
-      const opt = h("option", { value: fo.id, text: fo.label });
+      const opt = h("option", { value: fo.id, text: nuevo && fo.id === "" ? "La de siempre (Outfit)" : fo.label });
       if ((eg.fontFamily || "") === fo.id) opt.selected = true;
       fontSelect.appendChild(opt);
     });
     fontSelect.addEventListener("change", function () { eg.fontFamily = fontSelect.value; persistSilently(); });
-    globalSection.appendChild(field("Tipografía", fontSelect, "Montserrat se carga en todas sus variantes de grosor e itálica."));
-
-    globalSection.appendChild(h("p", { class: "field-label", style: "margin-top:14px; margin-bottom:6px;", text: "Encabezado (solo en la primera página, en el orden en que aparece)" }));
-    globalSection.appendChild(styleControlsRow("Título del encabezado", eg.estiloHeaderTitulo));
-    globalSection.appendChild(styleControlsRow("\"Para: cliente\"", eg.estiloHeaderPara));
-    globalSection.appendChild(styleControlsRow("\"Elaborado por: asesor\"", eg.estiloHeaderElaboradoPor));
+    globalSection.appendChild(field("Tipografía", fontSelect));
+    globalSection.appendChild(rangeField("Escala de todo el texto", eg.textScale, 60, 160, function (v) { eg.textScale = v; persistSilently(); }));
+    if (nuevo) {
+      globalSection.appendChild(field("Densidad", segmented([{ value: "compacta", label: "Compacta" }, { value: "normal", label: "Normal" }, { value: "amplia", label: "Amplia" }], eg.densidad || "normal", function (v) { eg.densidad = v; persistStruct(); })));
+      globalSection.appendChild(rangeField("Logo del encabezado", eg.tamanoLogo || 100, 60, 160, function (v) { eg.tamanoLogo = v; persistSilently(); }));
+    } else {
+      const bgInput = h("input", { type: "color", class: "dz-color" });
+      bgInput.value = eg.paperColor || "#DFDAD5";
+      bgInput.addEventListener("input", function () { eg.paperColor = bgInput.value; persistSilently(); });
+      globalSection.appendChild(field("Color de fondo de todas las páginas", bgInput, eg.paperImage ? "Se usa mientras no haya imagen de fondo." : null));
+    }
+    const bgImgSlot = uploadSlot(eg.paperImage, "Subir imagen de fondo", function (dataUrl) { eg.paperImage = dataUrl; persistStruct(); }, function () { eg.paperImage = null; persistStruct(); });
+    globalSection.appendChild(field("Imagen de fondo (opcional)", bgImgSlot, nuevo ? "Solo en el PDF claro. Ancho recomendado: 1650 px o más." : "Ancho recomendado: 1650 px o más."));
+    if (!nuevo) {
+      globalSection.appendChild(h("p", { class: "field-label", text: "Encabezado (primera página)" }));
+      globalSection.appendChild(styleControlsRow("Título del encabezado", eg.estiloHeaderTitulo));
+      globalSection.appendChild(styleControlsRow("\"Para: cliente\"", eg.estiloHeaderPara));
+      globalSection.appendChild(styleControlsRow("\"Elaborado por\"", eg.estiloHeaderElaboradoPor));
+    }
     controls.appendChild(globalSection);
 
-    if (!doc.fichas.length) {
-      controls.appendChild(h("div", { class: "modal-section" }, [h("p", { class: "empty-hint", text: "Agrega una ficha para editar sus estilos y ver la vista en vivo." })]));
-      return finishModal(box, controls, null);
+    if (nuevo) {
+      controls.appendChild(dzColoresPagina(doc));
+      if (state.designerFichaId === "MAP") {
+        Elementos.MAPA.forEach(function (g) { controls.appendChild(dzGrupoElementos(g, eg.elementos)); });
+      } else {
+        Elementos.DOC.forEach(function (g) { controls.appendChild(dzGrupoElementos(g, eg.elementos)); });
+        if (state.designerFichaId === "CMP") {
+          Elementos.COMPARATIVO.forEach(function (g) { controls.appendChild(dzGrupoElementos(g, eg.elementos)); });
+        } else if (ficha) {
+          if (!ficha.elementos) ficha.elementos = {};
+          Elementos.gruposFicha(ficha).forEach(function (g) { controls.appendChild(dzGrupoElementos(g, ficha.elementos)); });
+        }
+        Elementos.PIE.forEach(function (g) { controls.appendChild(dzGrupoElementos(g, eg.elementos)); });
+      }
     }
 
-    if (!state.designerFichaId || (state.designerFichaId !== "MAP" && !S.getFicha(state.designerFichaId))) {
-      state.designerFichaId = doc.fichas[0].id;
-    }
-
-    const fichaSection = h("div", { class: "modal-section" }, [h("h3", { text: "Ficha" })]);
-    const fichaSelect = h("select", { class: "input" });
-    doc.fichas.forEach(function (f, i) {
-      const opt = h("option", { value: f.id, text: "F" + (i + 1) + " · " + (f.desarrollo || "Sin nombre") });
-      if (f.id === state.designerFichaId) opt.selected = true;
-      fichaSelect.appendChild(opt);
-    });
-    const mapOpt = h("option", { value: "MAP", text: "Mapa final" });
-    if (state.designerFichaId === "MAP") mapOpt.selected = true;
-    fichaSelect.appendChild(mapOpt);
-    fichaSelect.addEventListener("change", function () { state.designerFichaId = fichaSelect.value; persistStruct(); });
-    fichaSection.appendChild(field("Elegir ficha", fichaSelect, "También controla qué se muestra en la vista en vivo de la derecha."));
-
-    const applyAllRow = h("label", { style: "display:flex; gap:8px; align-items:center; margin:4px 0 14px; cursor:pointer;" });
-    const applyAllCheck = h("input", { type: "checkbox" });
-    applyAllCheck.checked = !!state.designerApplyToAll;
-    applyAllCheck.addEventListener("change", function () {
-      state.designerApplyToAll = applyAllCheck.checked;
-      if (state.designerApplyToAll) syncFichaStylesIfNeeded();
-      persistStruct();
-    });
-    applyAllRow.appendChild(applyAllCheck);
-    applyAllRow.appendChild(h("span", { style: "font-size:12.5px; font-weight:700;", text: "Aplicar cambios de estilo a todas las fichas" }));
-    fichaSection.appendChild(applyAllRow);
-    fichaSection.appendChild(h("p", { class: "field-hint", style: "margin-top:-8px; margin-bottom:12px;", text: state.designerApplyToAll
-      ? "Activado: los estilos, colores y escalas de esta ficha se copian a todas las demás al guardar."
-      : "Desactivado: los cambios solo afectan a la ficha elegida arriba." }));
-
-    if (state.designerFichaId === "MAP") {
-      fichaSection.appendChild(h("p", { class: "field-hint", text: "El mapa usa el fondo y la escala de texto globales de arriba. No tiene estilos propios de texto todavía." }));
-      controls.appendChild(fichaSection);
+    if (!ficha) {
+      if (!doc.fichas.length) controls.appendChild(h("p", { class: "empty-hint", text: "Agrega una ficha para editar sus estilos." }));
       return finishModal(box, controls, buildDesignerPreviewColumn(state));
     }
 
-    const ficha = S.getFicha(state.designerFichaId);
-    if (doc.estiloFicha === "nuevo") {
-      fichaSection.appendChild(field("Tamaño de la foto principal", segmented([{ value: "baja", label: "Baja" }, { value: "media", label: "Media" }, { value: "alta", label: "Alta" }], ficha.alturaFoto || "media", function (v) { ficha.alturaFoto = v; persistStruct(); }), null));
+    // ----- Tamaños -----
+    const tamSection = dzSeccion("Tamaños de foto, plano e información");
+    if (nuevo) {
+      tamSection.appendChild(field("Tamaño de la foto principal", segmented([{ value: "baja", label: "Baja" }, { value: "media", label: "Media" }, { value: "alta", label: "Alta" }], ficha.alturaFoto || "media", function (v) { ficha.alturaFoto = v; persistStruct(); })));
     }
+    ficha.modelos.forEach(function (m, i) {
+      if (!m.escalas) m.escalas = { plano: 100, specs: 100 };
+      tamSection.appendChild(h("p", { class: "field-label", text: (String(m.nombre || "").split("\n")[0] || "Modelo " + (i + 1)) }));
+      tamSection.appendChild(rangeField("Plano", m.escalas.plano, 60, 160, function (v) { m.escalas.plano = v; persistSilently(); }));
+      tamSection.appendChild(rangeField("Información", m.escalas.specs, 60, 160, function (v) { m.escalas.specs = v; persistSilently(); }));
+    });
+    if (!ficha.escalas) ficha.escalas = { pago: 100 };
+    tamSection.appendChild(rangeField("Esquema de pago y niveles", ficha.escalas.pago || 100, 60, 160, function (v) { ficha.escalas.pago = v; persistSilently(); }));
+    tamSection.appendChild(h("p", { class: "field-hint", text: "El tamaño del primer modelo es el de partida al guardar un diseño predeterminado." }));
+    if (!nuevo) dzSeccionesClasicas(controls, ficha);
+    controls.appendChild(tamSection);
 
-    // Presets — apply a whole look (colors, fonts, sizes) to what you're
-    // editing right now with one click, or save the current look under a
-    // name to come back to later. Different from "diseño predeterminado"
-    // below: a preset applies immediately and you can keep several; the
-    // default design only shapes brand-new fichas/documents going forward.
-    const presetsSection = h("div", { class: "modal-section" }, [h("h3", { text: "Presets de diseño" })]);
-    const presetsList = h("div", { style: "display:flex; flex-direction:column; gap:6px; margin-bottom:12px;" });
+    // ----- Presets y diseño predeterminado -----
+    const presetsSection = dzSeccion("Presets y diseño predeterminado");
+    const presetsList = h("div", { class: "dz-presets" });
     S.getDesignPresets().forEach(function (preset) {
-      const row = h("div", { style: "display:flex; gap:8px; align-items:center;" });
-      const applyBtn = h("button", { type: "button", class: "btn btn-sm", style: "flex:1;", text: preset.name });
+      const applyBtn = h("button", { type: "button", class: "btn btn-sm", text: preset.name });
       applyBtn.addEventListener("click", function () {
         S.applyDesignPreset(preset.id, doc, ficha);
         toast("Preset \"" + preset.name + "\" aplicado a esta ficha y al documento.", 3200);
         persistStruct();
       });
-      row.appendChild(applyBtn);
+      const row = h("div", { class: "dz-preset" }, [applyBtn]);
       if (!preset.builtin) {
         const delBtn = h("button", { type: "button", class: "btn btn-sm btn-danger", title: "Eliminar preset", "aria-label": "Eliminar preset", html: iconSvg("eliminar") });
         delBtn.addEventListener("click", function () {
           if (!window.confirm("¿Eliminar el preset \"" + preset.name + "\"? Esto no afecta ninguna ficha que ya lo tenga aplicado, solo lo quita de la lista.")) return;
           delBtn.disabled = true;
-          S.deleteDesignPreset(preset.id).then(function () {
-            toast("Preset eliminado.", 2400);
-            persistStruct();
-          }).catch(function () {
-            toast("No se pudo eliminar el preset (revisa tu conexión).", 3200);
-            delBtn.disabled = false;
-          });
+          S.deleteDesignPreset(preset.id).then(function () { toast("Preset eliminado.", 2400); persistStruct(); })
+            .catch(function () { toast("No se pudo eliminar el preset (revisa tu conexión).", 3200); delBtn.disabled = false; });
         });
         row.appendChild(delBtn);
       }
       presetsList.appendChild(row);
     });
     presetsSection.appendChild(presetsList);
-
-    const presetNameInput = h("input", { type: "text", class: "input", placeholder: "Nombre del preset (por ejemplo, FINAL)" });
-    const savePresetBtn = h("button", { type: "button", class: "btn btn-sm", text: "Guardar configuración actual como preset" });
+    const presetNameInput = h("input", { type: "text", class: "input", placeholder: "Nombre del preset nuevo", "aria-label": "Nombre del preset nuevo" });
+    const savePresetBtn = h("button", { type: "button", class: "btn btn-sm", text: "Guardar preset" });
     savePresetBtn.addEventListener("click", function () {
       const name = presetNameInput.value.trim();
       if (!name) { toast("Ponle un nombre al preset primero."); return; }
       savePresetBtn.disabled = true;
       S.saveDesignPreset(name, doc, ficha).then(function () {
         toast("Preset \"" + name + "\" guardado — se sincroniza con todos tus dispositivos y con quien más use la app.", 3600);
-        presetNameInput.value = "";
-        savePresetBtn.disabled = false;
         persistStruct();
-      }).catch(function () {
-        toast("No se pudo guardar el preset (revisa tu conexión).", 3200);
-        savePresetBtn.disabled = false;
-      });
+      }).catch(function () { toast("No se pudo guardar el preset (revisa tu conexión).", 3200); savePresetBtn.disabled = false; });
     });
-    presetsSection.appendChild(field("Guardar como nuevo preset", presetNameInput));
-    presetsSection.appendChild(savePresetBtn);
-    presetsSection.appendChild(h("p", { class: "field-hint", style: "margin-top:8px;", text: "Un preset toma los colores, tipografía y tamaños de ESTA ficha (más el documento completo) y los guarda con nombre para poder aplicarlos después con un clic, en cualquier ficha, sin tener que ajustar todo a mano otra vez." }));
-    controls.appendChild(presetsSection);
+    presetsSection.appendChild(h("div", { class: "dz-preset" }, [presetNameInput, savePresetBtn]));
 
     const savedDesign = S.loadDefaultDesign();
     const saveDesignBtn = h("button", { type: "button", class: "btn btn-sm", text: "Guardar como diseño predeterminado" });
     saveDesignBtn.addEventListener("click", function () {
       saveDesignBtn.disabled = true;
       S.saveDefaultDesign(doc, ficha).then(function () {
-        toast("Diseño guardado — se comparte con todos los dispositivos y personas que usan la app.", 3200);
-        persistStruct();
-      }).catch(function () {
-        toast("No se pudo guardar el diseño guardado (revisa tu conexión).", 3200);
-        saveDesignBtn.disabled = false;
-      });
+        toast("Diseño guardado — se comparte con todos los dispositivos y personas que usan la app.", 3200); persistStruct();
+      }).catch(function () { toast("No se pudo guardar el diseño guardado (revisa tu conexión).", 3200); saveDesignBtn.disabled = false; });
     });
-    const designBtnsRow = h("div", { style: "display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;" }, [saveDesignBtn]);
+    const botonesDiseno = h("div", { class: "dz-preset" }, [saveDesignBtn]);
     if (savedDesign) {
-      const resetDesignBtn = h("button", { type: "button", class: "btn btn-sm btn-danger", text: "↺ Restablecer al diseño de fábrica" });
+      const resetDesignBtn = h("button", { type: "button", class: "btn btn-sm btn-danger", text: "Volver al de fábrica" });
       resetDesignBtn.addEventListener("click", function () {
         resetDesignBtn.disabled = true;
         S.resetDefaultDesign().then(function () {
-          toast("Se quitó el diseño predeterminado — las próximas fichas nuevas vuelven a arrancar en blanco.", 3200);
-          persistStruct();
-        }).catch(function () {
-          toast("No se pudo restablecer el diseño guardado (revisa tu conexión).", 3200);
-          resetDesignBtn.disabled = false;
-        });
+          toast("Se quitó el diseño predeterminado — las próximas fichas nuevas vuelven a arrancar en blanco.", 3200); persistStruct();
+        }).catch(function () { toast("No se pudo restablecer el diseño guardado (revisa tu conexión).", 3200); resetDesignBtn.disabled = false; });
       });
-      designBtnsRow.appendChild(resetDesignBtn);
+      botonesDiseno.appendChild(resetDesignBtn);
     }
-    fichaSection.appendChild(designBtnsRow);
-    fichaSection.appendChild(h("p", { class: "field-hint", style: "margin-bottom:14px;", text: savedDesign
-      ? "Ya hay un diseño predeterminado guardado, sincronizado entre tus dispositivos. Guardar de nuevo lo reemplaza con los ajustes de esta ficha."
-      : "Toma los estilos, colores y escalas de ESTA ficha (más los del documento completo, arriba) y los deja como punto de partida para toda ficha o documento nuevo — en cualquier dispositivo, para cualquiera que use esta app." }));
+    presetsSection.appendChild(botonesDiseno);
+    presetsSection.appendChild(h("p", { class: "field-hint", text: "El preset se aplica cuando lo tocas. El predeterminado es el punto de partida de las fichas nuevas. Los dos toman el estilo de esta ficha." }));
+    controls.appendChild(presetsSection);
 
-    controls.appendChild(fichaSection);
+    return finishModal(box, controls, buildDesignerPreviewColumn(state));
+  }
 
-    // Everything below is grouped into one small section per element of the
-    // printed ficha — encabezado → botones → nombre/specs del modelo →
-    // precio "Desde" → showroom → tabla por nivel → esquema de pago →
-    // franja, the same order they actually appear in — with ONE row per
-    // element (size + N/K/T + color swatches together) instead of a size/
-    // style row followed by a separate row just for that same element's
-    // color. Easier to scan, and each group maps to one thing you can
-    // point at in the live preview instead of one long undifferentiated list.
-    const headerSection = h("div", { class: "modal-section" }, [h("h3", { text: "Encabezado de la ficha" })]);
+  // Controles del estilo clásico (los de siempre, ahora en grupos plegables).
+  function dzSeccionesClasicas(controls, ficha) {
+    const headerSection = dzSeccion("Encabezado de la ficha");
     headerSection.appendChild(combinedRow("Título del desarrollo", { styleObj: ficha.estiloTitulo }));
-    headerSection.appendChild(combinedRow("Insignia \"Tipo de propiedad\"", {
-      styleObj: ficha.estiloTipoBadge,
-      colors: [
-        { obj: ficha, key: "colorTipoBadge", fallback: "#DDD4C2", title: "Fondo" },
-        { obj: ficha, key: "colorTipoBadgeTexto", fallback: "#2A2621", title: "Texto" },
-      ],
-    }));
+    headerSection.appendChild(combinedRow("Insignia \"Tipo de propiedad\"", { styleObj: ficha.estiloTipoBadge, colors: [
+      { obj: ficha, key: "colorTipoBadge", fallback: "#DDD4C2", title: "Fondo" },
+      { obj: ficha, key: "colorTipoBadgeTexto", fallback: "#2A2621", title: "Texto" } ] }));
     headerSection.appendChild(combinedRow("Ciudad · entrega", { styleObj: ficha.estiloEyebrow }));
     controls.appendChild(headerSection);
 
-    const botonesSection = h("div", { class: "modal-section" }, [h("h3", { text: "Botones" })]);
-    const visibleBotones = ficha.botones.filter(function (b) { return b.visible; });
-    if (visibleBotones.length) {
-      visibleBotones.forEach(function (b) {
-        botonesSection.appendChild(combinedRow("\"" + (b.texto || "Botón") + "\"", {
-          styleObj: b.estilo,
-          colors: [
-            { obj: b, key: "color", fallback: "#2A2621", title: "Fondo" },
-            { obj: b, key: "colorTexto", fallback: "#F1ECE2", title: "Texto" },
-          ],
-        }));
-      });
-      botonesSection.appendChild(h("p", { class: "field-hint", style: "margin-top:-2px;", text: "Primer color = fondo del botón, segundo = color del texto." }));
-    } else {
-      botonesSection.appendChild(h("p", { class: "field-hint", text: "Esta ficha no tiene botones visibles todavía." }));
-    }
+    const botonesSection = dzSeccion("Botones");
+    const visibles = ficha.botones.filter(function (b) { return b.visible; });
+    visibles.forEach(function (b) {
+      botonesSection.appendChild(combinedRow("\"" + (b.texto || "Botón") + "\"", { styleObj: b.estilo, colors: [
+        { obj: b, key: "color", fallback: "#2A2621", title: "Fondo" },
+        { obj: b, key: "colorTexto", fallback: "#F1ECE2", title: "Texto" } ] }));
+    });
+    botonesSection.appendChild(h("p", { class: "field-hint", text: visibles.length ? "Primer color = fondo, segundo = texto." : "Esta ficha no tiene botones visibles." }));
     controls.appendChild(botonesSection);
 
-    const divisorSection = h("div", { class: "modal-section" }, [h("h3", { text: "Divisor entre modelos" })]);
-    const divisorColorInput = h("input", { type: "color", class: "input", title: "Color", style: "max-width:32px; height:30px; padding:2px; flex:0 0 32px;" });
-    divisorColorInput.value = ficha.colorDivisorModelo || "#2A2621";
-    divisorColorInput.addEventListener("input", function () { ficha.colorDivisorModelo = divisorColorInput.value; persistSilently(); });
-    divisorSection.appendChild(h("div", { style: "display:flex; gap:7px; align-items:center; margin-bottom:6px; flex-wrap:wrap;" }, [
-      h("span", { style: "min-width:150px; font-size:12.5px; font-weight:700;", text: "Color" }),
-      divisorColorInput,
-    ]));
-    divisorSection.appendChild(rangeField("Grosor", ficha.grosorDivisorModelo || 2, 1, 6, function (v) { ficha.grosorDivisorModelo = v; persistSilently(); }, "px"));
-    divisorSection.appendChild(h("p", { class: "field-hint", text: "Solo se ve cuando esta ficha tiene 2 o más modelos." }));
-    controls.appendChild(divisorSection);
+    const modeloSection = dzSeccion("Modelos");
+    modeloSection.appendChild(combinedRow("Nombre del modelo", { styleObj: ficha.estiloModeloNombre }));
+    modeloSection.appendChild(combinedRow("Habitaciones, baños y m²", { styleObj: ficha.estiloModeloSpecs }));
+    const divisor = h("input", { type: "color", class: "dz-color", "aria-label": "Color del divisor" });
+    divisor.value = ficha.colorDivisorModelo || "#2A2621";
+    divisor.addEventListener("input", function () { ficha.colorDivisorModelo = divisor.value; persistSilently(); });
+    modeloSection.appendChild(field("Color del divisor entre modelos", divisor));
+    modeloSection.appendChild(rangeField("Grosor del divisor", ficha.grosorDivisorModelo || 2, 1, 6, function (v) { ficha.grosorDivisorModelo = v; persistSilently(); }, "px"));
+    controls.appendChild(modeloSection);
 
-    const nombreSection = h("div", { class: "modal-section" }, [
-      h("h3", { text: "Modelo — nombre y specs" }),
-      h("p", { class: "field-hint", style: "margin-bottom:8px;", text: "Se aplica a los " + ficha.modelos.length + " modelo(s) de esta ficha a la vez." }),
-    ]);
-    nombreSection.appendChild(combinedRow("Nombre del modelo", { styleObj: ficha.estiloModeloNombre }));
-    nombreSection.appendChild(combinedRow("Habitaciones, baños y m²", { styleObj: ficha.estiloModeloSpecs }));
-    controls.appendChild(nombreSection);
-
-    // Plano/información size lives on each modelo (see MODELO_DESIGN_FIELDS
-    // in store.js) so it can differ modelo-to-modelo — unlike the section
-    // above, this edits only the first modelo of THIS ficha (as a live
-    // reference) and, once saved as diseño predeterminado, becomes every
-    // brand-new modelo's starting size from then on. It never touches a
-    // modelo that already exists.
-    const refModelo = ficha.modelos[0];
-    const escalasSection = h("div", { class: "modal-section" }, [
-      h("h3", { text: "Tamaño de plano e información (modelos nuevos)" }),
-      h("p", { class: "field-hint", style: "margin-bottom:8px;", text: "Punto de partida para cada modelo que agregues de aquí en adelante — cada uno se puede seguir ajustando por separado después. Editando aquí el primero de esta ficha como referencia." }),
-    ]);
-    escalasSection.appendChild(rangeField("Plano", refModelo.escalas.plano, 60, 160, function (v) { refModelo.escalas.plano = v; persistSilently(); }));
-    escalasSection.appendChild(rangeField("Información", refModelo.escalas.specs, 60, 160, function (v) { refModelo.escalas.specs = v; persistSilently(); }));
-    controls.appendChild(escalasSection);
-
-    const precioSection = h("div", { class: "modal-section" }, [h("h3", { text: "Precio \"Desde\"" })]);
-    // No size control on "Desde" — it always matches the botones now (see
-    // render-ficha.js). Precio principal/secundario are independent from
-    // "Concepto"/"Momento" (the esquema de pago table) — their own N/K/T
-    // and color.
-    precioSection.appendChild(combinedRow("Insignia \"Desde\"", {
-      styleObj: ficha.estiloPrecioBadge, showSize: false,
-      colors: [
-        { obj: ficha, key: "colorPrecioBadge", fallback: "#DDD4C2", title: "Fondo" },
-        { obj: ficha, key: "colorPrecioBadgeTexto", fallback: "#2A2621", title: "Texto" },
-      ],
-      hint: "El tamaño de \"Desde\" siempre iguala al de los botones.",
-    }));
-    precioSection.appendChild(combinedRow("Precio principal", {
-      styleObj: ficha.estiloModeloPrecio,
-      colors: [{ obj: ficha, key: "colorModeloPrecio", fallback: "#2A2621", title: "Texto" }],
-    }));
-    precioSection.appendChild(combinedRow("Precio secundario (otra moneda)", {
-      styleObj: ficha.estiloModeloPrecioSub,
-      colors: [{ obj: ficha, key: "colorModeloPrecioSub", fallback: "#766D5F", title: "Texto" }],
-    }));
+    const precioSection = dzSeccion("Precio \"Desde\" y showroom");
+    precioSection.appendChild(combinedRow("Insignia \"Desde\"", { styleObj: ficha.estiloPrecioBadge, showSize: false, colors: [
+      { obj: ficha, key: "colorPrecioBadge", fallback: "#DDD4C2", title: "Fondo" },
+      { obj: ficha, key: "colorPrecioBadgeTexto", fallback: "#2A2621", title: "Texto" } ] }));
+    precioSection.appendChild(combinedRow("Precio principal", { styleObj: ficha.estiloModeloPrecio, colors: [{ obj: ficha, key: "colorModeloPrecio", fallback: "#2A2621", title: "Texto" }] }));
+    precioSection.appendChild(combinedRow("Precio en otra moneda", { styleObj: ficha.estiloModeloPrecioSub, colors: [{ obj: ficha, key: "colorModeloPrecioSub", fallback: "#766D5F", title: "Texto" }] }));
+    precioSection.appendChild(combinedRow("Botón showroom", { styleObj: ficha.estiloShowroom, colors: [
+      { obj: ficha, key: "colorShowroom", fallback: "#2A2621", title: "Fondo" },
+      { obj: ficha, key: "colorShowroomTexto", fallback: "#F1ECE2", title: "Texto" } ] }));
     controls.appendChild(precioSection);
 
-    const showroomSection = h("div", { class: "modal-section" }, [h("h3", { text: "Botón Showroom" })]);
-    const showsShowroom = ficha.modelos.some(function (m) { return m.mostrarShowroom; });
-    if (showsShowroom) {
-      // Same "fondo + texto" pair as the botones above — Showroom shares
-      // their exact look (dark ink fill, light text, arrow).
-      showroomSection.appendChild(combinedRow("Texto y fondo", {
-        styleObj: ficha.estiloShowroom,
-        colors: [
-          { obj: ficha, key: "colorShowroom", fallback: "#2A2621", title: "Fondo" },
-          { obj: ficha, key: "colorShowroomTexto", fallback: "#F1ECE2", title: "Texto" },
-        ],
-      }));
-    } else {
-      showroomSection.appendChild(h("p", { class: "field-hint", text: "Activa \"Mostrar botón showroom\" en algún modelo para poder editar su estilo." }));
-    }
-    controls.appendChild(showroomSection);
-
-    const nivelSection = h("div", { class: "modal-section" }, [h("h3", { text: "Tabla de precios por nivel" })]);
-    const showsNivelTabla = ficha.modelos.some(function (m) { return m.mostrarTablaNivel; });
-    if (showsNivelTabla) {
-      nivelSection.appendChild(combinedRow("Encabezado \"Nivel / Precio\"", {
-        colors: [
-          { obj: ficha, key: "colorNivelHead", fallback: "#DDD4C2", title: "Fondo" },
-          { obj: ficha, key: "colorNivelHeadTexto", fallback: "#2A2621", title: "Texto" },
-        ],
-      }));
-      nivelSection.appendChild(combinedRow("Monto principal", {
-        styleObj: ficha.estiloNivelPrecio,
-        colors: [{ obj: ficha, key: "colorNivelPrecio", fallback: "#2A2621", title: "Texto" }],
-      }));
-      nivelSection.appendChild(combinedRow("Monto secundario (≈ en otra moneda)", {
-        styleObj: ficha.estiloNivelPrecioSub,
-        colors: [{ obj: ficha, key: "colorNivelPrecioSub", fallback: "#A69C8A", title: "Texto" }],
-      }));
-    } else {
-      nivelSection.appendChild(h("p", { class: "field-hint", text: "Activa \"Tabla de precios por nivel\" en algún modelo para poder editar sus colores y tamaños." }));
-    }
+    const nivelSection = dzSeccion("Precios por nivel");
+    nivelSection.appendChild(combinedRow("Encabezado \"Nivel / Precio\"", { colors: [
+      { obj: ficha, key: "colorNivelHead", fallback: "#DDD4C2", title: "Fondo" },
+      { obj: ficha, key: "colorNivelHeadTexto", fallback: "#2A2621", title: "Texto" } ] }));
+    nivelSection.appendChild(combinedRow("Monto principal", { styleObj: ficha.estiloNivelPrecio, colors: [{ obj: ficha, key: "colorNivelPrecio", fallback: "#2A2621", title: "Texto" }] }));
+    nivelSection.appendChild(combinedRow("Monto en otra moneda", { styleObj: ficha.estiloNivelPrecioSub, colors: [{ obj: ficha, key: "colorNivelPrecioSub", fallback: "#A69C8A", title: "Texto" }] }));
     controls.appendChild(nivelSection);
 
-    const pagoSection = h("div", { class: "modal-section" }, [h("h3", { text: "Esquema de pago" })]);
-    if (doc.estiloFicha === "nuevo") {
-      pagoSection.appendChild(combinedRow("Franja de pago (letra)", { styleObj: ficha.estiloPagoHead }));
-      pagoSection.appendChild(franjaPagoControles(ficha));
-    } else {
-      pagoSection.appendChild(combinedRow("Barra del encabezado", {
-        styleObj: ficha.estiloPagoHead,
-        colors: [
-          { obj: ficha, key: "colorPagoHead", fallback: "#DDD4C2", title: "Fondo" },
-          { obj: ficha, key: "colorPagoHeadTexto", fallback: "#2A2621", title: "Texto" },
-        ],
-      }));
-    }
-    pagoSection.appendChild(combinedRow("Concepto (ENGANCHE, SALDO A LA ENTREGA...)", {
-      styleObj: ficha.estiloPagoConcepto,
-      colors: [{ obj: ficha, key: "colorPagoConcepto", fallback: "#2A2621", title: "Texto" }],
-    }));
-    pagoSection.appendChild(combinedRow("Momento (AL FIRMAR, CONTRA ESCRITURA...)", {
-      styleObj: ficha.estiloPagoMomento,
-      colors: [{ obj: ficha, key: "colorPagoMomento", fallback: "#766D5F", title: "Texto" }],
-    }));
-    pagoSection.appendChild(combinedRow("Montos", {
-      styleObj: ficha.estiloPagoMonto,
-      colors: [{ obj: ficha, key: "colorPagoMonto", fallback: "#766D5F", title: "Texto" }],
-    }));
-    pagoSection.appendChild(combinedRow("Montos secundarios (≈ en otra moneda)", {
-      styleObj: ficha.estiloPagoMontoSub,
-      colors: [{ obj: ficha, key: "colorPagoMontoSub", fallback: "#A69C8A", title: "Texto" }],
-      hint: "Los montos solo se muestran cuando la ficha NO tiene activa la tabla de precios por nivel.",
-    }));
+    const pagoSection = dzSeccion("Esquema de pago");
+    pagoSection.appendChild(combinedRow("Barra del encabezado", { styleObj: ficha.estiloPagoHead, colors: [
+      { obj: ficha, key: "colorPagoHead", fallback: "#DDD4C2", title: "Fondo" },
+      { obj: ficha, key: "colorPagoHeadTexto", fallback: "#2A2621", title: "Texto" } ] }));
+    [["Concepto", "estiloPagoConcepto", "colorPagoConcepto", "#2A2621"], ["Momento", "estiloPagoMomento", "colorPagoMomento", "#766D5F"],
+      ["Montos", "estiloPagoMonto", "colorPagoMonto", "#766D5F"], ["Montos en otra moneda", "estiloPagoMontoSub", "colorPagoMontoSub", "#A69C8A"]].forEach(function (p) {
+      pagoSection.appendChild(combinedRow(p[0], { styleObj: ficha[p[1]], colors: [{ obj: ficha, key: p[2], fallback: p[3], title: "Texto" }] }));
+    });
     controls.appendChild(pagoSection);
 
-    // Franja destacada renders after every modelo, at the very bottom of
-    // the ficha — so its control lives at the bottom of the modal too.
-    const franjaSection = h("div", { class: "modal-section" }, [h("h3", { text: "Franja destacada" })]);
-    if (ficha.franjaActiva) {
-      franjaSection.appendChild(combinedRow("Texto de la franja", { styleObj: ficha.estiloFranja }));
-    } else {
-      franjaSection.appendChild(h("p", { class: "field-hint", text: "Activa la franja destacada en la ficha para poder editar su estilo." }));
-    }
+    const franjaSection = dzSeccion("Franja destacada");
+    franjaSection.appendChild(combinedRow("Texto de la franja", { styleObj: ficha.estiloFranja }));
     controls.appendChild(franjaSection);
+  }
 
-    return finishModal(box, controls, buildDesignerPreviewColumn(state));
+  // Al tocar la vista previa se abre el control de esa parte.
+  function dzTocar(ev, col) {
+    ev.preventDefault();
+    let mejor = null, nodo = null;
+    dzItems.forEach(function (x) {
+      const el = ev.target.closest(x.item.s);
+      if (el && col.contains(el) && (!nodo || nodo.contains(el))) { nodo = el; mejor = x; }
+    });
+    if (!mejor) return;
+    const box = col.closest(".modal-box");
+    const grupo = box.querySelector('[data-dz="g:' + mejor.grupo + '"]');
+    const el = box.querySelector('[data-dz="e:' + mejor.item.id + '"]');
+    if (!grupo || !el) return;
+    dzAbiertos.add("g:" + mejor.grupo); dzAbiertos.add("e:" + mejor.item.id);
+    grupo.open = true; el.dzLlenar(); el.open = true;
+    el.scrollIntoView({ block: "center" });
+    el.classList.add("dz-flash"); setTimeout(function () { el.classList.remove("dz-flash"); }, 900);
   }
 
   function buildDesignerPreviewColumn(state) {
@@ -1584,6 +1628,7 @@
         return scaleBox;
       })(),
     ]);
+    col.addEventListener("click", function (ev) { dzTocar(ev, col); });
     refreshDesignerPreview();
     return col;
   }
@@ -1595,6 +1640,10 @@
     const doc = state.document;
     if (state.designerFichaId === "MAP") {
       designerPreviewSlot.appendChild(scaledWrap(FichaRender.renderMapPage(doc)));
+      return;
+    }
+    if (state.designerFichaId === "CMP") {
+      designerPreviewSlot.appendChild(scaledWrap(FichaRender.renderComparativoPage(doc.fichas.map(function (x) { return { ficha: x, mi: 0, fi: 0 }; }), doc)));
       return;
     }
     const f = S.getFicha(state.designerFichaId);

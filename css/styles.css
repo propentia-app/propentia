@@ -1241,3 +1241,55 @@ button.brand{background:none;border:none;padding:0;cursor:pointer;color:inherit}
 .cmp-preview{ position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line, #D6CEBE); background:var(--surface-raised, #ECE7DB); }
 .cmp-preview-inner{ position:absolute; top:0; left:0; width:816px; transform-origin:top left; pointer-events:none; }
 .compare-choice{ flex-wrap:wrap; }
+
+/* ===== Modo diseñador compacto ===== */
+.modal-box.dz{ max-width:1240px; padding:16px 18px 18px; }
+.dz .modal-sub{ margin-bottom:10px; }
+.dz .modal-scroll-row{ gap:16px; }
+.dz .modal-controls{ flex:0 1 430px; }
+.dz .modal-preview{ flex:1 1 460px; cursor:pointer; }
+.dz-barra{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding-bottom:8px; position:sticky; top:0; z-index:2; background:var(--surface); }
+.dz-barra select{ flex:1 1 160px; width:auto; }
+.dz-sec{ border-top:1px solid var(--stone-line); }
+.dz-sec > summary,.dz-el > summary{ cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; }
+.dz-sec > summary::-webkit-details-marker,.dz-el > summary::-webkit-details-marker{ display:none; }
+.dz-sec > summary{ min-height:40px; font:600 11px/16px var(--font-body); letter-spacing:.14em; text-transform:uppercase; color:var(--ink); }
+.dz-sec > summary::before,.dz-el > summary::before{ content:'›'; font-size:16px; width:10px; color:var(--ink-faint); transition:transform .15s; }
+.dz-sec[open] > summary::before,.dz-el[open] > summary::before{ transform:rotate(90deg); }
+.dz-sec[open]{ padding-bottom:10px; }
+.dz-el{ border-radius:8px; }
+.dz-el > summary{ min-height:32px; font-size:14px; padding:0 6px; }
+.dz-el > summary span{ flex:1; }
+.dz-el[open]{ background:var(--surface-raised); margin-bottom:4px; }
+.dz-el > .dz-body{ padding:4px 10px 10px; }
+.dz-flash{ outline:2px solid var(--accent); }
+.dz-marca{ width:8px; height:8px; border-radius:50%; flex:0 0 8px; }
+.dz-marca.on{ background:var(--accent); }
+.dz-fila{ display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+.dz-c{ display:flex; flex-direction:column; gap:2px; font-size:11px; color:var(--ink-faint); }
+.dz .dz-num{ width:76px; height:32px; padding:4px 8px; }
+.dz .dz-sel{ width:104px; height:32px; padding:2px 6px; }
+.dz-color{ width:44px; height:32px; padding:2px; border:1px solid var(--stone-line); border-radius:8px; background:none; cursor:pointer; }
+.dz-color.auto{ opacity:.4; border-style:dashed; }
+.dz-tris{ display:flex; gap:4px; }
+.dz-tri{ min-width:32px; height:32px; border:1px solid var(--stone-line); border-radius:8px; background:none; color:var(--ink); font-weight:600; cursor:pointer; }
+.dz-tri.si{ background:var(--ink); color:var(--surface); }
+.dz-tri.no{ text-decoration:line-through; opacity:.55; }
+.dz-ancho{ margin-top:8px; }
+.dz .dz-texto{ height:32px; padding:4px 8px; }
+.dz-pie{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; }
+.dz-reset{ margin-left:auto; font-size:14px; }
+.dz-check{ display:flex; gap:6px; align-items:center; font-size:14px; cursor:pointer; }
+.dz-presets{ display:grid; grid-template-columns:repeat(2,1fr); gap:6px; margin-bottom:8px; }
+.dz-preset{ display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+.dz-preset .btn:first-child{ flex:1; }
+.dz-preset .input{ flex:1; width:auto; }
+.dz .field{ margin-bottom:8px; }
+@media (max-width:760px){ .dz .modal-controls{ flex:0 0 auto; max-height:46vh; } .dz .modal-preview{ flex:1 1 auto; max-height:34vh; } .dz .dz-num,.dz .dz-sel,.dz-color,.dz-tri,.dz .dz-texto{ height:44px; } .dz-el > summary{ min-height:44px; } }
+.dz .range-field-number{ width:72px; flex:0 0 72px; height:32px; padding:4px; }
+.dz .upload-slot{ aspect-ratio:auto; height:56px; min-height:0; }
+.dz .input[type=range]{ padding:0; }
+.dz-sec [style*="flex-wrap"]{ gap:5px !important; }
+.dz-sec [style*="flex-wrap"] > span:first-child:not(.field-label){ min-width:108px !important; flex:1; }
+.dz-sec [style*="flex-wrap"] > .btn-sm{ min-width:32px; padding:0; }
+.dz-sec [style*="flex-wrap"] > input[type=number]{ width:48px !important; padding:4px; }
