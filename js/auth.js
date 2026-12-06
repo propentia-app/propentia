@@ -354,6 +354,14 @@
     openSignIn: function () { showSignIn("", ""); },
     openSignUp: function () { showSignUp(""); },
     signOut: signOut,
+    // «Hecho con propentia»: solo la cuenta administradora puede quitarlo; se guarda en la propia cuenta.
+    ocultaSello: function () { return this.isAdmin() && !!(currentUser.user_metadata && currentUser.user_metadata.ocultar_sello); },
+    guardarOcultaSello: function (v) {
+      return auth.updateUser({ data: { ocultar_sello: !!v } }).then(function (res) {
+        if (res && res.error) throw res.error;
+        if (res && res.data && res.data.user) currentUser = res.data.user;
+      });
+    },
     currentEmail: function () { return currentUser ? currentUser.email : ""; },
     currentId: function () { return currentUser ? currentUser.id : ""; },
   };

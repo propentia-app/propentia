@@ -480,7 +480,18 @@
   function nombreModeloN(nombre) {
     const lineas = String(nombre || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
     if (!lineas.length) return { titulo: "Modelo", sub: "" };
-    return { titulo: comoTitulo(lineas[0]), sub: lineas.slice(1).map(comoOracion).join(" · ") };
+    return { titulo: comoTitulo(lineas[0]), sub: lineas.slice(1).map(comoOracion).join(" · "), completo: lineas.map(comoTitulo).join(String.fromCharCode(10)) };
+  }
+
+  // Pie de la ficha: logo del asesor y «Hecho con propentia» (la cuenta administradora puede quitar el sello).
+  function pieSello(logoSello, wm) {
+    const sin = !!(window.Auth && window.Auth.ocultaSello && window.Auth.ocultaSello());
+    if (sin) return logoSello ? h("footer", { class: "fn-sello" }, [logoSello]) : null;
+    return h("footer", { class: "fn-sello" }, [
+      logoSello, logoSello ? h("span", { class: "fn-sl-sep" }) : null,
+      h("span", { class: "fn-sl-txt", text: "Hecho con" }),
+      wm ? h("img", { class: "fn-sl-wd", src: wm, alt: "Propentia" }) : h("b", { text: "Propentia" }),
+    ]);
   }
 
   function renderModeloN(ficha, modelo, doc, gs, flip, nombreCorto) {
@@ -494,8 +505,7 @@
       ? C.fmtSurface(modelo.superficieM2, ficha.unidadSuperficie).replace(/M²/g, "m²").replace(/SQ FT/g, "sq ft") + (modelo.etiquetaSuperficie ? " " + String(comoOracion(modelo.etiquetaSuperficie)).toLowerCase() : "")
       : "";
     const info = [
-      h("h3", { class: "fn-mnom", style: tsN(ficha.estiloModeloNombre, 24 * ks, 600, 14, 17) + (ficha.estiloModeloNombre && ficha.estiloModeloNombre.italic ? "" : ""), text: nm.titulo }),
-      nm.sub ? h("p", { class: "fn-msub", text: nm.sub }) : null,
+      h("h3", { class: "fn-mnom", style: tsN(ficha.estiloModeloNombre, 24 * ks, 600, 14, 17) + (ficha.estiloModeloNombre && ficha.estiloModeloNombre.italic ? "" : ""), text: nm.completo || nm.titulo }),
       h("div", { class: "fn-specs", style: tsN(specsTs, 16 * ks, 600, 14, 13) }, [
         h("span", {}, [iconoN("recamara", icPx), h("b", { text: modelo.habitaciones || "0" })]),
         h("span", {}, [iconoN("bano", icPx), h("b", { text: modelo.banos || "0" })]),
@@ -525,7 +535,7 @@
     if (modelo.mostrarTablaNivel) bloques.push(renderNivelesN(modelo, ficha, doc, kp));
     if (modelo.mostrarEsquemaPago !== false) {
       if (modelo.pagos.tipo === "entrega_inmediata") {
-        bloques.push(h("div", { class: "fn-contado", style: tsN(ficha.estiloPagoHead, 16 * kp, 500, 14, 13), text: comoOracion(modelo.pagos.textoContado || "Pago de contado o crédito hipotecario") }));
+        bloques.push(h("div", { class: "fn-contado", style: tsN(ficha.estiloPagoHead, 16 * kp, 500, 14, 13) + franjaPagoCss(ficha), text: comoOracion(modelo.pagos.textoContado || "Pago de contado o crédito hipotecario") }));
       } else {
         const showAmounts = !modelo.mostrarTablaNivel && modelo.mostrarMontosPago !== false;
         bloques.push(renderPagoN(modelo, ficha, doc, kp, showAmounts, nombreCorto ? nm.titulo : ""));
@@ -553,11 +563,17 @@
     return h("div", { class: "fn-tabla" }, [h("div", { class: "fn-th fn-etq" }, [h("span", { text: "Nivel" }), h("span", { text: "Precio" })])].concat(filas));
   }
 
+  // Colores propios de la franja de pago (vacío = los del tema claro u oscuro).
+  function franjaPagoCss(ficha) {
+    return (ficha.colorFranjaPago ? ";background:" + ficha.colorFranjaPago : "") + (ficha.colorFranjaPagoTexto ? ";color:" + ficha.colorFranjaPagoTexto : "");
+  }
   function renderPagoN(modelo, ficha, doc, kp, showAmounts, nombre) {
+    const delta = (ficha.estiloPagoHead && ficha.estiloPagoHead.sizeDelta) || 0;
+    const segPx = Math.max(12, Math.round(16 * kp * Math.max(0.5, (13 + delta) / 13) * 10) / 10);
     const filas = (modelo.pagos.filas || []).filter(function (f) { return C.num(f.pct) > 0 || f.concepto; });
     const segs = filas.map(function (f, i) {
       const pct = C.num(f.pct) || 0;
-      return h("span", { class: "fn-sg" + (i === 0 ? " s0" : ""), style: "flex:" + Math.max(pct, 8) + " 1 0;font-size:" + Math.max(14, 16 * kp) + "px", text: pct + "%" });
+      return h("span", { class: "fn-sg" + (i === 0 ? " s0" : ""), style: "flex:" + Math.max(pct, 8) + " 1 0;font-size:" + segPx + "px" + (i === 0 ? franjaPagoCss(ficha) : ""), text: pct + "%" });
     });
     const det = filas.map(function (f) {
       const pct = C.num(f.pct) || 0;
@@ -575,7 +591,7 @@
     });
     return h("div", { class: "fn-pago" }, [
       h("div", { class: "fn-etq", text: "Esquema de pago" + (nombre ? " · " + nombre : "") }),
-      h("div", { class: "fn-bar" }, segs),
+      h("div", { class: "fn-bar", style: "height:" + Math.max(48, Math.round(segPx * 2.4)) + "px" }, segs),
       h("ul", { style: "grid-template-columns:repeat(" + Math.min(Math.max(det.length, 1), 3) + ",1fr)" }, det),
     ]);
   }
@@ -667,11 +683,8 @@
     body.push(h("p", { class: "fn-legal", text: comoOracion(ficha.avisoLegal || Store.DEFAULT_LEGAL) }));
     const logoSello = (typeof doc.brandLogo === "string" && !doc.brandLogo) ? null : img(doc.brandLogo || (t.nombre === "claro" ? LOGO_TINTA_URI : LOGO_DATA_URI), "fn-sl-logo" + (doc.brandLogo ? " custom" : ""));
     const wm = wordmarkSrc(t.ink);
-    body.push(h("footer", { class: "fn-sello" }, [
-      logoSello, logoSello ? h("span", { class: "fn-sl-sep" }) : null,
-      h("span", { class: "fn-sl-txt", text: "Hecho con" }),
-      wm ? h("img", { class: "fn-sl-wd", src: wm, alt: "Propentia" }) : h("b", { text: "Propentia" }),
-    ]));
+    const pie = pieSello(logoSello, wm);
+    if (pie) body.push(pie);
 
     const nodes = [];
     if (isFirst) {
@@ -919,11 +932,8 @@
     body.push(h("p", { class: "fn-legal", text: "Valores tal como se capturaron en cada ficha. No es una recomendación de inversión. Precios sujetos a cambio y a disponibilidad." }));
     const logoSello = (typeof doc.brandLogo === "string" && !doc.brandLogo) ? null : img(doc.brandLogo || (t.nombre === "claro" ? LOGO_TINTA_URI : LOGO_DATA_URI), "fn-sl-logo" + (doc.brandLogo ? " custom" : ""));
     const wm = wordmarkSrc(t.ink);
-    body.push(h("footer", { class: "fn-sello" }, [
-      logoSello, logoSello ? h("span", { class: "fn-sl-sep" }) : null,
-      h("span", { class: "fn-sl-txt", text: "Hecho con" }),
-      wm ? h("img", { class: "fn-sl-wd", src: wm, alt: "Propentia" }) : h("b", { text: "Propentia" }),
-    ]));
+    const pie = pieSello(logoSello, wm);
+    if (pie) body.push(pie);
 
     // Encabezado del documento, con el título propio del comparativo.
     const hdr = renderBrandHeader(Object.assign({}, doc, { tituloEncabezado: "Cuadro\ncomparativo" }));

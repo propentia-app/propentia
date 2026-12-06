@@ -1155,10 +1155,13 @@ button.brand{background:none;border:none;padding:0;cursor:pointer;color:inherit}
 .fn-mrow{ display:flex; gap:32px; align-items:center; }
 .fn-mrow.flip{ flex-direction:row-reverse; }
 .fn-mrow.sin-plano{ justify-content:center; }
+.fn-mrow.sin-plano .fn-mi{ align-items:center; text-align:center; }
+.fn-mrow.sin-plano .fn-specs{ justify-content:center; }
+.fn-mrow.sin-plano .fn-precio{ align-items:center; }
 .fn-pl{ flex:0 0 auto; max-width:50%; }
 .fn-pl img{ display:block; width:100%; background:none; border:0; border-radius:0; box-shadow:none; }
 .fn-mi{ flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:12px; }
-.fn-mnom{ font-family:var(--font-display); line-height:1.25; }
+.fn-mnom{ font-family:var(--font-display); line-height:1.25; white-space:pre-line; }
 .fn-msub{ font-size:14px; line-height:20px; color:var(--n-soft); margin-top:-8px !important; }
 .fn-specs{ display:flex; gap:16px; align-items:center; flex-wrap:wrap; font-family:var(--font-display); }
 .fn-specs span{ display:flex; align-items:center; gap:8px; }

@@ -1531,13 +1531,18 @@
     controls.appendChild(nivelSection);
 
     const pagoSection = h("div", { class: "modal-section" }, [h("h3", { text: "Esquema de pago" })]);
-    pagoSection.appendChild(combinedRow("Barra del encabezado", {
-      styleObj: ficha.estiloPagoHead,
-      colors: [
-        { obj: ficha, key: "colorPagoHead", fallback: "#DDD4C2", title: "Fondo" },
-        { obj: ficha, key: "colorPagoHeadTexto", fallback: "#2A2621", title: "Texto" },
-      ],
-    }));
+    if (doc.estiloFicha === "nuevo") {
+      pagoSection.appendChild(combinedRow("Franja de pago (letra)", { styleObj: ficha.estiloPagoHead }));
+      pagoSection.appendChild(franjaPagoControles(ficha));
+    } else {
+      pagoSection.appendChild(combinedRow("Barra del encabezado", {
+        styleObj: ficha.estiloPagoHead,
+        colors: [
+          { obj: ficha, key: "colorPagoHead", fallback: "#DDD4C2", title: "Fondo" },
+          { obj: ficha, key: "colorPagoHeadTexto", fallback: "#2A2621", title: "Texto" },
+        ],
+      }));
+    }
     pagoSection.appendChild(combinedRow("Concepto (ENGANCHE, SALDO A LA ENTREGA...)", {
       styleObj: ficha.estiloPagoConcepto,
       colors: [{ obj: ficha, key: "colorPagoConcepto", fallback: "#2A2621", title: "Texto" }],
@@ -2079,6 +2084,31 @@
     container.appendChild(h("p", { class: "field-hint", style: "margin-top:2px;", text: "La moneda aplica a todos los modelos, niveles y pagos de esta ficha. Con la conversión activa, también se muestra el precio en la otra moneda." }));
   }
 
+  // Franja de pago del estilo nuevo: fondo, color de texto y tamaño (aplica a todos los modelos de la ficha).
+  function franjaPagoControles(ficha) {
+    if (!ficha.estiloPagoHead) ficha.estiloPagoHead = S.defaultTextStyle();
+    const oscuro = S.state.document.temaPdf === "oscuro";
+    function color(titulo, key, base) {
+      const i = h("input", { type: "color", class: "input", title: titulo, style: "width:56px; height:44px; padding:4px;" });
+      i.value = ficha[key] || base;
+      i.addEventListener("input", function () { ficha[key] = i.value; persistSilently(); });
+      return field(titulo, i);
+    }
+    const tam = h("input", { type: "number", class: "input", style: "width:84px; height:44px;", min: "-6", max: "24" });
+    tam.value = ficha.estiloPagoHead.sizeDelta || 0;
+    tam.addEventListener("input", function () { ficha.estiloPagoHead.sizeDelta = Math.max(-6, Math.min(24, Number(tam.value) || 0)); persistSilently(); });
+    const volver = h("button", { class: "btn btn-sm", type: "button", text: "Usar los colores del tema" });
+    volver.addEventListener("click", function () { ficha.colorFranjaPago = ""; ficha.colorFranjaPagoTexto = ""; persistStruct(); });
+    return h("div", { style: "margin-top:12px;" }, [
+      h("div", { style: "display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;" }, [
+        color("Fondo de la franja", "colorFranjaPago", oscuro ? "#25211d" : "#e8e2d6"),
+        color("Color del texto", "colorFranjaPagoTexto", oscuro ? "#f2eee6" : "#2a2621"),
+        field("Tamaño ±", tam), volver,
+      ]),
+      h("p", { class: "field-hint", text: "Aplica a la franja de contado y a la barra de porcentajes (el color va en el primer tramo) de todos los modelos de esta ficha." }),
+    ]);
+  }
+
   function renderPagoRows(container, ficha, modelo) {
     if (modelo.pagos.tipo === "entrega_inmediata") {
       container.appendChild(textField("Texto de pago", modelo.pagos.textoContado, function (v) {
@@ -2226,6 +2256,7 @@
           function (v) { modelo.mostrarMontosPago = v; persistStruct(); }));
       }
       renderPagoRows(container, ficha, modelo);
+      if (S.state.document.estiloFicha === "nuevo") container.appendChild(franjaPagoControles(ficha));
     }
   }
 
@@ -2969,6 +3000,15 @@
       box.appendChild(h("label", { class: "field" }, [h("span", { class: "field-label", text: "Nombre del asesor (sale en «Elaborado por»)" }), nameEl]));
       box.appendChild(h("div", { class: "field" }, [h("span", { class: "field-label", text: "Logo" }), drop]));
       box.appendChild(preview);
+      if (Auth.isAdmin()) {
+        box.appendChild(toggleRow("Quitar «Hecho con propentia»", "Solo para tu cuenta. Tus fichas y comparativos salen sin ese texto al pie; se guarda al momento.", Auth.ocultaSello(), function (v) {
+          msg.className = "auth-msg"; msg.textContent = "Guardando…";
+          Auth.guardarOcultaSello(v).then(function () {
+            msg.textContent = v ? "Listo: ya no saldrá «Hecho con propentia»." : "Listo: vuelve a salir «Hecho con propentia».";
+            persistStruct();
+          }).catch(function () { msg.className = "auth-msg error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; });
+        }));
+      }
       box.appendChild(msg);
       paint();
 

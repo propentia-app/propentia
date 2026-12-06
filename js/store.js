@@ -110,7 +110,7 @@
   const FICHA_DESIGN_FIELDS = [
     "escalas", "estiloModeloNombre", "estiloModeloPrecio", "colorModeloPrecio", "estiloModeloPrecioSub", "colorModeloPrecioSub", "estiloModeloSpecs",
     "colorPrecioBadge", "estiloPrecioBadge", "colorPrecioBadgeTexto", "colorTipoBadge", "estiloTipoBadge", "colorTipoBadgeTexto",
-    "colorPagoHead", "estiloPagoHead", "colorPagoHeadTexto",
+    "colorPagoHead", "estiloPagoHead", "colorPagoHeadTexto", "colorFranjaPago", "colorFranjaPagoTexto",
     "colorNivelHead", "colorNivelHeadTexto", "estiloNivelPrecio", "colorNivelPrecio", "estiloNivelPrecioSub", "colorNivelPrecioSub",
     "colorShowroom", "colorShowroomTexto", "estiloShowroom", "colorDivisorModelo", "grosorDivisorModelo", "estiloTitulo", "estiloEyebrow", "estiloFranja",
     "estiloPagoConcepto", "colorPagoConcepto", "estiloPagoMomento", "colorPagoMomento",
